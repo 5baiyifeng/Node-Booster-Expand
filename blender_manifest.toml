@@ -1,0 +1,12 @@
+schema_version = "2.0.0"
+id = "node_booster_expand"
+name = "Node-Booster-Expand"
+version = "1.3.1"
+tagline = "LaTeX expressions and bundled parameter tables for Node-Booster"
+maintainer = "5baiyifeng"
+type = "add-on"
+website = "https://github.com/5baiyifeng/Node-Booster-Expand"
+tags = ["Geometry Nodes", "Node"]
+blender_version_min = "4.2.0"
+license = ["SPDX:GPL-2.0-or-later"]
+copyright = ["2026 LaTeX to Expression contributors"]
