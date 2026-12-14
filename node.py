@@ -608,17 +608,21 @@ class NODEBOOSTER_NG_GN_Parameter(bpy.types.GeometryNodeCustomGroup):
             ng.use_fake_user = False
             self.node_tree = ng
 
-        in_nod = ng.nodes.get("Group Input")
+        in_nod = ng.nodes.get("Group Input") or next(
+            (n for n in ng.nodes if getattr(n, "bl_idname", "") == "NodeGroupInput"), None
+        )
         if in_nod is None:
             in_nod = ng.nodes.new("NodeGroupInput")
-            in_nod.name = "Group Input"
             in_nod.location = (-320, 0)
+        in_nod.name = "Group Input"
 
-        out_nod = ng.nodes.get("Group Output")
+        out_nod = ng.nodes.get("Group Output") or next(
+            (n for n in ng.nodes if getattr(n, "bl_idname", "") == "NodeGroupOutput"), None
+        )
         if out_nod is None:
             out_nod = ng.nodes.new("NodeGroupOutput")
-            out_nod.name = "Group Output"
             out_nod.location = (320, 0)
+        out_nod.name = "Group Output"
 
         cb_nod = ng.nodes.get(COMBINE_BUNDLE_NODE)
         if cb_nod is None or getattr(cb_nod, "bl_idname", "") != "NodeCombineBundle":

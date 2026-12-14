@@ -19,7 +19,7 @@ import bpy
 bl_info = {
     "name": "Node-Booster-Expand",
     "author": "5baiyifeng",
-    "version": (1, 3, 1),
+    "version": (2, 0, 0),
     "blender": (4, 2, 0),
     "location": "Node Editor > Add > NodeBooster > Expressions",
     "description": "Convert LaTeX math into Node-Booster expressions and bundle parameters for Expression nodes",
@@ -49,6 +49,14 @@ def register():
 
     bridge.ensure_reference_ready()
 
+    from .dg_camera import register_camera
+    from .dg_coordinates import MODULE3_CLASSES
+    from .dg_geodesic import MODULE2_CLASSES
+    from .dg_globals import GLOBALS_CLASSES
+    from .dg_intrinsic import MODULE4_CLASSES
+    from .dg_menus import register_menus
+    from .dg_vector_field import MODULE1_CLASSES
+    from .i18n import register_i18n
     from .node import (
         NODEBOOSTER_NG_GN_LaTeXExpression,
         NODEBOOSTER_NG_GN_Parameter,
@@ -63,6 +71,11 @@ def register():
         NODEBOOSTER_OT_ParameterRemove,
         NODEBOOSTER_NG_GN_LaTeXExpression,
         NODEBOOSTER_NG_GN_Parameter,
+        *MODULE1_CLASSES,
+        *MODULE2_CLASSES,
+        *MODULE3_CLASSES,
+        *MODULE4_CLASSES,
+        *GLOBALS_CLASSES,
     )
     registered = []
     try:
@@ -70,7 +83,20 @@ def register():
             bpy.utils.register_class(cls)
             registered.append(cls)
         bridge.register(NODEBOOSTER_NG_GN_LaTeXExpression, NODEBOOSTER_NG_GN_Parameter)
+        register_menus()
+        register_camera()
+        register_i18n()
     except Exception:
+        try:
+            from .dg_camera import unregister_camera
+            from .dg_menus import unregister_menus
+            from .i18n import unregister_i18n
+
+            unregister_i18n()
+            unregister_camera()
+            unregister_menus()
+        except Exception:
+            pass
         try:
             bridge.unregister()
         except Exception:
@@ -89,9 +115,24 @@ def unregister():
     from . import bridge
 
     try:
+        from .dg_camera import unregister_camera
+        from .dg_menus import unregister_menus
+        from .i18n import unregister_i18n
+
+        unregister_i18n()
+        unregister_camera()
+        unregister_menus()
+    except Exception:
+        pass
+    try:
         bridge.unregister()
     finally:
         try:
+            from .dg_coordinates import MODULE3_CLASSES
+            from .dg_geodesic import MODULE2_CLASSES
+            from .dg_globals import GLOBALS_CLASSES
+            from .dg_intrinsic import MODULE4_CLASSES
+            from .dg_vector_field import MODULE1_CLASSES
             from .node import (
                 NODEBOOSTER_NG_GN_LaTeXExpression,
                 NODEBOOSTER_NG_GN_Parameter,
@@ -101,6 +142,11 @@ def unregister():
             )
 
             for cls in (
+                *reversed(GLOBALS_CLASSES),
+                *reversed(MODULE4_CLASSES),
+                *reversed(MODULE3_CLASSES),
+                *reversed(MODULE2_CLASSES),
+                *reversed(MODULE1_CLASSES),
                 NODEBOOSTER_NG_GN_Parameter,
                 NODEBOOSTER_NG_GN_LaTeXExpression,
                 NODEBOOSTER_OT_ParameterRemove,

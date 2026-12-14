@@ -1,9 +1,10 @@
 # Node-Booster-Expand
 
-**Node-Booster-Expand** 是 [Node-Booster](https://blenderartists.org/t/node-booster-extending-blender-node-editors) 的配套 Blender 扩展。它新增两个几何节点：
+**Node-Booster-Expand** 是 [Node-Booster](https://blenderartists.org/t/node-booster-extending-blender-node-editors) 的配套 Blender 几何节点扩展（v2.0.0）。它提供三大核心能力：
 
-- **LaTeX to Expression**：把 LaTeX 数学公式转换成 Node-Booster **Math Expression** / **Vector Expression** 能直接读取的表达式，并自动补全参数输入端口。
-- **Parameter**：用 name / value 参数行批量填入目标节点的参数值。
+- **LaTeX to Expression & Parameter**：将 LaTeX 数学公式转换为 Node-Booster **Math Expression** / **Vector Expression** 表达式，并通过单条 `parameter`（Bundle）总线批量打包与串联动态/静态参数。
+- **微分几何与流形可视化套件（Differential Geometry）**：内置矢量场与李拖曳流搬运、二维参数曲面诱导度规测地线与平行移动（支持 Python AST 自动符号求导与极点自适应微步加密）、内置/自定义曲线坐标系（含牛顿等值面投影闭合校正）、跨节点组零开销全局变量（`DG Global Set / Get`）及第一/第三视角测地线跟拍相机系统。
+- **内禀度规、手推克氏符与 2D/3D/4D 广义相对论时空系统**：摆脱 $\mathbb{R}^3$ 欧氏嵌入限制，支持直接定义 2D/3D/4D 时空内禀度规 $g_{\mu\nu}$（内置球面 $S^2$、庞加莱双曲圆盘/半平面 $\mathbb{H}^2$、闵可夫斯基、史瓦西与爱丁顿-芬克尔斯坦黑洞预设）或稀疏手推克氏符 $\Gamma^\lambda_{\mu\nu}$（支持无挠/有挠联络），自动编译解析克氏符并求解类时/类光时空测地线、内禀平行移动、Tissot 度规椭圆场与黑洞视界局部倾倒光锥场。
 
 > 本插件必须依赖 Node-Booster 2.0+。单独安装本插件时不会启用，并会明确提示先安装并启用 Node-Booster。
 
@@ -37,7 +38,7 @@
 
 **方式 A：扩展 zip（推荐）**
 
-`dist/Node-Booster-Expand-1.3.1.zip` 可直接用于：
+`dist/Node-Booster-Expand-2.0.0.zip` 可直接用于：
 
 `Blender 首选项 → 扩展 → 从磁盘安装`（或“插件 → 从磁盘安装”）。
 
@@ -109,6 +110,27 @@ Vector Expression 用法相同：在 LaTeX 节点切换到 **Vector Expression**
 - Parameter 支持链式串联：左侧顶部提供独立的 `parameter`（Bundle）输入接口，可直接接收上游 `Parameter` 节点的输出并通过原生 `NodeJoinBundle` 合并；节点顶部提供「本地优先 / 上游优先」切换按钮，控制同名参数冲突时的覆盖规则。
 - Parameter 基于 Blender 5.3 原生 `NodeSocketBundle`（`NodeCombineBundle` / `NodeJoinBundle` / `NodeSeparateBundle`）：多条 Float/场输入就近接入 Parameter 后，只需连**唯一一条 `parameter` 线**到目标 Expression 节点，目标节点内部会自动解包并接入对应变量；断开 `parameter` 连线或禁用/卸载插件时，目标节点内部会自动恢复原有 `Group Input` 连线。
 
+### 3.2 微分几何与广义相对论时空节点（`Add → Differential Geometry`）
+
+所有微分几何节点位于几何节点编辑器顶层菜单 `Add → Differential Geometry`（简体中文界面下自动显示为 `微分几何`）：
+
+1. **矢量场与流搬运（Vector Field & Flow）**
+   - `DG Formula Vector Field`：支持普通表达式与 LaTeX（内置 `x, y, z, r, rho, theta, phi` 及自由参数 / `parameter` Bundle），自动执行 AST 符号求导输出精确雅可比列向量。
+   - `DG Arrow Prototype` / `DG Orthogonal Triad` / `DG Colored Cube`：尾部严格对齐原点的无缝箭头、正交三轴标架与六面异色立方体原型。
+   - `DG Vector Field` / `DG Integral Curve` / `DG Vector Flow Transport`：三维/二维矢量场采样、双向 `Start Time .. End Time` RK4 积分曲线，以及单矢量推前（`Single Vector`）、切空间线性推前（`Linear Frame`）与非线性流拖曳（`Nonlinear Flow`）三种李拖曳变形可视化。
+2. **二维流形与测地线（2D Manifold & Geodesics）**
+   - `DG Formula 2D Surface` / `DG 2D Manifold Surface`：编译参数曲面 $\mathbf{r}(u,v)$ Closure 并自动符号求导输出精确一阶/二阶偏导 `ru, rv, ruu, ruv, rvv`。
+   - `DG 2D Geodesic` / `DG Geodesic Parallel Transport`：自动利用精确解析偏导（或外部黑盒 Closure 下的四阶色散匹配有限差分，`Epsilon = 0.015`）与极点自适应微步加密（`Adaptive Substepping`）求解曲面测地线及切矢量平行移动。
+3. **内禀度规与相对论时空（Intrinsic Metric & Spacetime）**
+   - `DG Intrinsic Metric`：支持 `2D / 3D / 4D Spacetime`、`Diagonal / Symmetric Full` 录入及一键预设（`2D Sphere S²`、`2D Poincaré Disk H²`、`2D Poincaré Half-Plane H²`、`4D Minkowski`、`4D Schwarzschild`、`4D Eddington-Finkelstein`），Python AST 自动执行分块符号矩阵求逆与符号偏导生成标准 `Connection`（`Closure`）。
+   - `DG Custom Christoffel`：通过 `+ / -` 稀疏录入非零克氏符 $\Gamma^\lambda_{\mu\nu}$（未填项默认为 `0`），支持 `Torsion-Free Symmetric` 无挠/有挠切换。
+   - `DG Intrinsic Geodesic` / `DG Intrinsic Parallel Transport`：支持 4D `Causal Type`（`Manual` / `Timelike ds² < 0` / `Null ds² = 0` 自动补全未来指向 $\dot{x}^0$）、5 种视口投影映射（笛卡尔坐标图、球对称三维空间、4D 时空图、自定义 Closure 投影）、真实雅可比尺缩 vs 归一化箭头尺度，以及 `Metric Norm` 守恒量实时检验输出。
+   - `DG Metric Indicatrix / Light Cones`：在网格采样点上绘制二维黎曼 Tissot 度规单位圆椭圆场（$g_{ij}dx^i dx^j = \varepsilon^2$）或四维 2+1 局部光锥场（$g_{\mu\nu}dx^\mu dx^\nu = 0$）。
+4. **坐标系、全局变量与跟拍相机（Coordinate Systems, Globals & Camera Rig）**
+   - `DG Coordinate System & Lines`：支持笛卡尔、极坐标、柱坐标、球坐标及自定义参数/隐式曲线坐标系（内置牛顿等值面正交回拉校正器，闭合坐标线零漂移）。
+   - `DG Global Set` / `DG Global Get`：基于隐藏共享 Provider 节点树实现跨 Node Group 全局变量与 Closure 场同步（支持 `All / Selected Node Groups` 作用域隔离，动画播放零 Python 开销）。
+   - 侧边栏 `DiffGeo` 面板：提供第一/第三视角相机自动接管、一键纯黑世界环境与渲染输出防覆盖自动递增保护。
+
 ## 4. 支持的 LaTeX
 
 | LaTeX | 转换结果 / 说明 |
@@ -170,17 +192,27 @@ LaTeX to Expression 会把识别到的参数同时写入目标节点的 `user_va
 ```text
 Node-Booster-Expand/
 ├── __init__.py               # 注册/卸载、依赖检查
-├── blender_manifest.toml     # Blender 扩展清单
+├── blender_manifest.toml     # Blender 扩展清单 (v2.0.0)
 ├── latex_parser.py           # 纯 Python LaTeX 解析器（无 bpy 依赖）
 ├── node.py                   # LaTeX to Expression / Parameter 节点与 UI
-├── bridge.py                 # 对参考节点的运行时补丁、同步、菜单
+├── bridge.py                 # 对参考节点的运行时补丁、同步、旧工程自动升级
+├── dg_common.py              # 几何节点构建器、AST 符号自动求导与共享 RK4/克氏符内核
+├── dg_vector_field.py        # 模块 1：公式矢量场、积分曲线与流搬运（李拖曳）
+├── dg_geodesic.py            # 模块 2：二维参数曲面、极点自适应测地线与平行移动
+├── dg_coordinates.py         # 模块 3：内置/自定义参数与隐式坐标系（含牛顿等值面校正）
+├── dg_intrinsic.py           # 模块 4：2D/3D/4D 内禀度规、手推克氏符、相对论测地线与光锥场
+├── dg_globals.py             # 跨 Node Group 全局变量与共享 Closure 场 (Global Set / Get)
+├── dg_camera.py              # 第一/第三视角相机绑定、纯黑世界环境与渲染防覆盖保护
+├── dg_menus.py               # 几何节点顶层 Add -> Differential Geometry 菜单
+├── i18n.py                   # 简体中文 (zh_HANS) 显示层翻译字典
 ├── README.md
 ├── LICENSE
 ├── dist/
-│   └── Node-Booster-Expand-1.3.1.zip
+│   └── Node-Booster-Expand-2.0.0.zip
 ├── tests/
 │   ├── test_parser.py
-│   └── blender_smoke.py
+│   ├── blender_smoke.py
+│   └── test_dg_acceptance.py
 └── tools/
     └── build_zip.py
 ```
@@ -193,10 +225,11 @@ Node-Booster-Expand/
 python tests\test_parser.py
 ```
 
-Blender 集成 smoke test（需要先启用 Node-Booster）：
+Blender 集成 smoke test 与微分几何全量数值验收测试（需要先启用 Node-Booster）：
 
 ```powershell
 blender.exe -b --python tests\blender_smoke.py
+blender.exe -b --python tests\test_dg_acceptance.py
 ```
 
 构建扩展 zip：
@@ -208,7 +241,7 @@ python tools\build_zip.py
 或使用 Blender 官方构建：
 
 ```powershell
-blender.exe --command extension build --source-dir . --output-filepath dist\Node-Booster-Expand-1.3.1.zip --valid-tags=""
+blender.exe --command extension build --source-dir . --output-filepath dist\Node-Booster-Expand-2.0.0.zip --valid-tags=""
 ```
 
 ## 9. 许可

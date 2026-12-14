@@ -33,6 +33,12 @@ EXPRESSION_SOCKET = "expression"
 MATH_IDNAMES = {"GeometryNodeNodeBoosterMathExpression"}
 VECTOR_IDNAMES = {"GeometryNodeNodeBoosterVectorExpression"}
 TARGET_IDNAMES = MATH_IDNAMES | VECTOR_IDNAMES
+DG_FORMULA_IDNAMES = {
+    "GeometryNodeDGFormulaVectorField",
+    "GeometryNodeDGFormula2DSurface",
+    "GeometryNodeDGIntrinsicMetric",
+    "GeometryNodeDGCustomChristoffel",
+}
 BRIDGE_SOCKETS = (LATEX_SOCKET, PARAMETER_SOCKET)
 BRIDGE_SOCKET_TYPES = {
     LATEX_SOCKET: "NodeSocketString",
@@ -359,6 +365,115 @@ def remove_all_bridge_sockets() -> int:
 # ---------------------------------------------------------------------------
 
 _ORIGINALS: dict[type, dict[str, object]] = {}
+_MODULE_FUNC_ORIGINALS: list[tuple[object, str, object]] = []
+
+
+def normalize_group_io_names(ng) -> None:
+    """Ensure Group Input / Group Output nodes keep English names under zh_HANS UI.
+
+    When Blender's ``use_translate_new_dataname`` is enabled in Chinese UI,
+    ``ng.nodes.new('NodeGroupInput')`` creates a node named ``'组输入'``, which
+    causes Node-Booster's ``ng.nodes['Group Input']`` lookups to raise KeyError.
+    """
+
+    if ng is None:
+        return
+    try:
+        nodes = ng.nodes
+    except Exception:
+        return
+    for n in nodes:
+        try:
+            bid = getattr(n, "bl_idname", "")
+            if bid == "NodeGroupInput" and n.name != "Group Input":
+                n.name = "Group Input"
+            elif bid == "NodeGroupOutput" and n.name != "Group Output":
+                n.name = "Group Output"
+        except Exception:
+            continue
+
+
+def _patch_nodebooster_i18n_io(root: str) -> None:
+    """Wrap Node-Booster's nodegroup creation/socket helpers to normalize Group Input/Output names."""
+
+    try:
+        node_utils = importlib.import_module(root + ".utils.node_utils")
+    except Exception:
+        return
+
+    orig_create_ng = getattr(node_utils, "create_new_nodegroup", None)
+    orig_create_sock = getattr(node_utils, "create_ng_socket", None)
+
+    wrapped_create_ng = None
+    wrapped_create_sock = None
+
+    if orig_create_sock is not None and not getattr(orig_create_sock, "_dg_i18n_wrapped", False):
+        def _wrapped_create_ng_socket(ng, *args, **kwargs):
+            normalize_group_io_names(ng)
+            return orig_create_sock(ng, *args, **kwargs)
+
+        _wrapped_create_ng_socket._dg_i18n_wrapped = True
+        wrapped_create_sock = _wrapped_create_ng_socket
+
+    if orig_create_ng is not None and not getattr(orig_create_ng, "_dg_i18n_wrapped", False):
+        def _wrapped_create_new_nodegroup(*args, **kwargs):
+            ng = orig_create_ng(*args, **kwargs)
+            normalize_group_io_names(ng)
+            return ng
+
+        _wrapped_create_new_nodegroup._dg_i18n_wrapped = True
+        wrapped_create_ng = _wrapped_create_new_nodegroup
+
+    # Patch node_utils and any already-imported Node-Booster module holding a direct reference
+    for mod_name, mod in list(sys.modules.items()):
+        if mod is None:
+            continue
+        if mod_name != root and not mod_name.startswith(root + "."):
+            continue
+        if wrapped_create_sock is not None and getattr(mod, "create_ng_socket", None) is orig_create_sock:
+            _MODULE_FUNC_ORIGINALS.append((mod, "create_ng_socket", orig_create_sock))
+            setattr(mod, "create_ng_socket", wrapped_create_sock)
+        if wrapped_create_ng is not None and getattr(mod, "create_new_nodegroup", None) is orig_create_ng:
+            _MODULE_FUNC_ORIGINALS.append((mod, "create_new_nodegroup", orig_create_ng))
+            setattr(mod, "create_new_nodegroup", wrapped_create_ng)
+
+    # Also normalize Group Input/Output on PyExpression / Expression if present
+    for submod, cls_names in (
+        (".customnodes.expression", ("NODEBOOSTER_NG_GN_Expression",)),
+        (".customnodes.pyexpression", ("NODEBOOSTER_NG_GN_PyExpression",)),
+    ):
+        try:
+            m = importlib.import_module(root + submod)
+        except Exception:
+            continue
+        for cname in cls_names:
+            cls = getattr(m, cname, None)
+            if cls is None or getattr(cls, "_latex_i18n_owner", None) == ADDON_ID:
+                continue
+            orig_init = getattr(cls, "init", None)
+            if orig_init is not None:
+                _MODULE_FUNC_ORIGINALS.append((cls, "init", orig_init))
+
+                def _make_init(fn):
+                    def init(self, context):
+                        res = fn(self, context)
+                        normalize_group_io_names(getattr(self, "node_tree", None))
+                        return res
+                    return init
+
+                cls.init = _make_init(orig_init)
+            orig_apply = getattr(cls, "apply_user_expression", None)
+            if orig_apply is not None:
+                _MODULE_FUNC_ORIGINALS.append((cls, "apply_user_expression", orig_apply))
+
+                def _make_apply(fn):
+                    def apply_user_expression(self):
+                        normalize_group_io_names(getattr(self, "node_tree", None))
+                        return fn(self)
+                    return apply_user_expression
+
+                cls.apply_user_expression = _make_apply(orig_apply)
+            cls._latex_i18n_owner = ADDON_ID
 
 
 def _safe_ensure(node) -> None:
@@ -451,6 +566,7 @@ def _patch_class(cls) -> None:
 
         def init(self, context):
             result = original_init(self, context)
+            normalize_group_io_names(getattr(self, "node_tree", None))
             _safe_ensure(self)
             return result
 
@@ -460,11 +576,13 @@ def _patch_class(cls) -> None:
         original_apply = originals["apply_user_expression"]
 
         def apply_user_expression(self):
+            normalize_group_io_names(getattr(self, "node_tree", None))
             _safe_ensure(self)
             snapshot = _snapshot_target_defaults(self)
             try:
                 result = original_apply(self)
             finally:
+                normalize_group_io_names(getattr(self, "node_tree", None))
                 _safe_ensure(self)
                 _restore_target_defaults(self, snapshot)
                 _safe_apply_parameter_values(self)
@@ -477,13 +595,26 @@ def _patch_class(cls) -> None:
 
 
 def patch_reference_classes() -> None:
-    _root, math_module, vec_module = get_reference()
+    root, math_module, vec_module = get_reference()
+    _patch_nodebooster_i18n_io(root)
     _patch_class(math_module.NODEBOOSTER_NG_GN_MathExpression)
     _patch_class(vec_module.NODEBOOSTER_NG_GN_VectorExpression)
 
 
 def restore_reference_classes() -> None:
-    global _ORIGINALS
+    global _ORIGINALS, _MODULE_FUNC_ORIGINALS
+
+    for obj, attr_name, orig_fn in reversed(_MODULE_FUNC_ORIGINALS):
+        try:
+            setattr(obj, attr_name, orig_fn)
+        except Exception:
+            pass
+        if hasattr(obj, "_latex_i18n_owner"):
+            try:
+                delattr(obj, "_latex_i18n_owner")
+            except Exception:
+                pass
+    _MODULE_FUNC_ORIGINALS = []
 
     for cls, originals in list(_ORIGINALS.items()):
         if getattr(cls, "_latex_bridge_owner", None) != ADDON_ID:
@@ -891,7 +1022,9 @@ def remove_parameter_unpack(target) -> int:
     if unpack is None:
         return 0
 
-    in_nod = ng.nodes.get("Group Input")
+    in_nod = ng.nodes.get("Group Input") or next(
+        (n for n in ng.nodes if getattr(n, "bl_idname", "") == "NodeGroupInput"), None
+    )
     if in_nod is not None:
         for out_sock in list(unpack.outputs):
             group_out = in_nod.outputs.get(out_sock.name)
@@ -924,7 +1057,9 @@ def apply_parameter_bundle(target) -> int:
     ng = getattr(target, "node_tree", None)
     if ng is None:
         return 0
-    in_nod = ng.nodes.get("Group Input")
+    in_nod = ng.nodes.get("Group Input") or next(
+        (n for n in ng.nodes if getattr(n, "bl_idname", "") == "NodeGroupInput"), None
+    )
     if in_nod is None:
         return 0
 
@@ -1334,6 +1469,30 @@ def sync_parameter_item(item) -> int:
     return 0
 
 
+def sync_all_dg_formula_nodes() -> int:
+    """Auto-rebuild DG Formula Vector Field / 2D Surface nodes when their parameter Bundle link changes."""
+
+    if not data_ready():
+        return 0
+    rebuilt = 0
+    try:
+        for ng in list(bpy.data.node_groups):
+            for node in list(ng.nodes):
+                if getattr(node, "bl_idname", "") not in DG_FORMULA_IDNAMES:
+                    continue
+                param_in = node.inputs.get(PARAMETER_SOCKET)
+                linked = param_in is not None and bool(param_in.links)
+                if linked != bool(getattr(node, "using_bundle", False)):
+                    try:
+                        node.rebuild()
+                        rebuilt += 1
+                    except Exception:
+                        traceback.print_exc()
+    except Exception:
+        pass
+    return rebuilt
+
+
 def sync_all_parameter_nodes() -> int:
     global _PARAMETER_SEEN
 
@@ -1357,7 +1516,41 @@ def sync_all_parameter_nodes() -> int:
 
     cleanup_orphan_parameter_links()
     cleanup_orphan_parameter_unpacks()
+    sync_all_dg_formula_nodes()
     _PARAMETER_SEEN = count > 0
+    return count
+
+
+def rebuild_all_dg_nodes() -> int:
+    """Refresh internal node_trees of existing DG nodes on file load/enable.
+
+    Because all DG nodes use link- and default-preserving incremental rebuilds,
+    this safely upgrades nodes saved in older .blend files (e.g. arrow cone
+    junction fix, two-stage RK4 Start Time) without breaking user links.
+    """
+
+    if not data_ready():
+        return 0
+    for k_ng in list(bpy.data.node_groups):
+        if k_ng.name.startswith(".DG_Kernel_"):
+            try:
+                k_ng.nodes.clear()
+            except Exception:
+                pass
+    count = 0
+    for node in _iter_nodes_in_groups():
+        try:
+            bid = getattr(node, "bl_idname", "")
+            if not bid.startswith("GeometryNodeDG"):
+                continue
+            if hasattr(node, "rebuild"):
+                node.rebuild()
+                count += 1
+            elif hasattr(node, "_build"):
+                node._build()
+                count += 1
+        except Exception:
+            traceback.print_exc()
     return count
 
 
@@ -1381,19 +1574,39 @@ def rebuild_all_latex_nodes() -> int:
 # ---------------------------------------------------------------------------
 
 
+def _sync_globals_if_idle():
+    """Sync DG Global Set/Get only when not playing back animation (zero playback overhead)."""
+    try:
+        screen = getattr(bpy.context, "screen", None)
+        if screen is not None and getattr(screen, "is_animation_playing", False):
+            return
+    except Exception:
+        pass
+    try:
+        from .dg_globals import sync_all_global_nodes
+
+        sync_all_global_nodes(pull_sockets=True)
+    except Exception:
+        pass
+
+
 @bpy.app.handlers.persistent
 def _depsgraph_update_handler(scene, depsgraph):
     global _LAST_SYNC
 
-    if _SYNCING or not (_LATEX_SEEN or _PARAMETER_SEEN) or not data_ready():
+    if _SYNCING or not data_ready():
         return
     now = time.monotonic()
     if (now - _LAST_SYNC) < 0.2:
         return
     _LAST_SYNC = now
     try:
-        sync_all_latex_nodes()
-        sync_all_parameter_nodes()
+        if _LATEX_SEEN or _PARAMETER_SEEN:
+            sync_all_latex_nodes()
+            sync_all_parameter_nodes()
+        else:
+            sync_all_dg_formula_nodes()
+        _sync_globals_if_idle()
     except Exception:
         traceback.print_exc()
 
@@ -1405,6 +1618,8 @@ def _load_post_handler(scene, depsgraph=None):
     try:
         ensure_all_target_sockets()
         rebuild_all_latex_nodes()
+        rebuild_all_dg_nodes()
+        _sync_globals_if_idle()
         sync_all_latex_nodes()
         sync_all_parameter_nodes()
     except Exception:
@@ -1547,6 +1762,7 @@ def _deferred_initial_scan():
     try:
         ensure_all_target_sockets()
         rebuild_all_latex_nodes()
+        rebuild_all_dg_nodes()
         sync_all_latex_nodes()
         sync_all_parameter_nodes()
     except Exception:
